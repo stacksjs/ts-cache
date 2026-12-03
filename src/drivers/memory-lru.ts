@@ -164,6 +164,84 @@ export class MemoryLRUDriver implements CacheDriver {
    * Set a value in the cache
    */
   async set<T>(key: Key, value: T, ttl?: number): Promise<boolean> {
+    return this.store(key, value, ttl)
+  }
+
+  /**
+   * Store a value only when the key is absent or expired.
+   *
+   * The check and the write run in one synchronous section (no `await`), so
+   * concurrent callers in this process get exactly one `true`.
+   */
+  async add<T>(key: Key, value: T, ttl?: number): Promise<boolean> {
+    if (this.liveNode(this.getFullKey(key)))
+      return false
+
+    return this.store(key, value, ttl)
+  }
+
+  /**
+   * Add `amount` to an integer value and return the new value. An absent key
+   * is created at `amount`; a present key keeps its TTL.
+   */
+  async increment(key: Key, amount = 1): Promise<number> {
+    return this.incrementBy(key, amount, 'increment')
+  }
+
+  /**
+   * Subtract `amount` from an integer value and return the new value. An
+   * absent key is created at `-amount`; a present key keeps its TTL.
+   */
+  async decrement(key: Key, amount = 1): Promise<number> {
+    return this.incrementBy(key, -amount, 'decrement')
+  }
+
+  /**
+   * The shared body of increment and decrement: one synchronous section from
+   * read to write, so no other task can interleave.
+   */
+  private incrementBy(key: Key, delta: number, op: string): number {
+    if (!Number.isSafeInteger(delta))
+      throw new TypeError(`Cache ${op} amount must be an integer, got ${delta}`)
+
+    const fullKey = this.getFullKey(key)
+    const node = this.liveNode(fullKey)
+
+    if (!node) {
+      this.store(key, delta)
+      return delta
+    }
+
+    if (!Number.isSafeInteger(node.value.v))
+      throw new TypeError(`Cannot ${op} cache key "${key}": the stored value is not an integer`)
+
+    const next = node.value.v + delta
+    if (!Number.isSafeInteger(next))
+      throw new RangeError(`Cannot ${op} cache key "${key}": the result exceeds the safe integer range`)
+
+    // Numbers are the same size, so vsize is unchanged, and `t` is kept.
+    node.value.v = next
+    this.moveToHead(node)
+    return next
+  }
+
+  /**
+   * The node for `fullKey` when it holds an unexpired entry. An expired entry
+   * is dropped (when `deleteOnExpire` is on) and reported as absent either way.
+   */
+  private liveNode(fullKey: string): LRUNode<any> | undefined {
+    const node = this.data.get(fullKey)
+    if (!node || !this.checkExpiry(fullKey, node.value))
+      return undefined
+
+    return node.value.t === 0 || node.value.t >= Date.now() ? node : undefined
+  }
+
+  /**
+   * Synchronous body of `set`, shared with `add` and `increment` so they can
+   * check and write without yielding.
+   */
+  private store<T>(key: Key, value: T, ttl?: number): boolean {
     const fullKey = this.getFullKey(key)
     const existingNode = this.data.get(fullKey)
 

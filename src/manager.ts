@@ -155,6 +155,52 @@ export class CacheManager extends EventEmitter {
   }
 
   /**
+   * Store a value only when the key is absent or expired (set-if-absent).
+   *
+   * Resolves `true` when it stored the value and `false` when the key already
+   * held a live value, which is left untouched. Atomic on every built-in
+   * driver: concurrent callers on one key, including separate processes
+   * sharing Redis, get exactly one `true`. Rejects for a custom driver
+   * without `add`, since a has-then-set fallback could not promise that.
+   */
+  async add<T>(key: Key, value: T, ttl?: number): Promise<boolean> {
+    if (!this.driver.add)
+      throw new Error('This cache driver does not support atomic add')
+
+    const added = await this.driver.add(key, value, ttl)
+    if (added) {
+      this.emit('set', key, value, ttl)
+    }
+    return added
+  }
+
+  /**
+   * Atomically add `amount` (default 1) to an integer value and resolve the
+   * new value. An absent key is created at `amount`; a present key keeps its
+   * TTL. Rejects when the stored value is not an integer, or for a custom
+   * driver without `increment`.
+   */
+  async increment(key: Key, amount = 1): Promise<number> {
+    if (!this.driver.increment)
+      throw new Error('This cache driver does not support atomic increment')
+
+    return await this.driver.increment(key, amount)
+  }
+
+  /**
+   * Atomically subtract `amount` (default 1) from an integer value and
+   * resolve the new value. An absent key is created at `-amount`; a present
+   * key keeps its TTL. Rejects when the stored value is not an integer, or
+   * for a custom driver without `decrement`.
+   */
+  async decrement(key: Key, amount = 1): Promise<number> {
+    if (!this.driver.decrement)
+      throw new Error('This cache driver does not support atomic decrement')
+
+    return await this.driver.decrement(key, amount)
+  }
+
+  /**
    * Fetch a value or compute it if not cached
    */
   async fetch<T>(
@@ -340,6 +386,15 @@ export class CacheManager extends EventEmitter {
       deleteByTag: driver.deleteByTag,
       take: driver.take
         ? async <T>(key: Key) => driver.take!<T>(`${prefix}:${key}`)
+        : undefined,
+      add: driver.add
+        ? async <T>(key: Key, value: T, ttl?: number) => driver.add!<T>(`${prefix}:${key}`, value, ttl)
+        : undefined,
+      increment: driver.increment
+        ? async (key: Key, amount?: number) => driver.increment!(`${prefix}:${key}`, amount)
+        : undefined,
+      decrement: driver.decrement
+        ? async (key: Key, amount?: number) => driver.decrement!(`${prefix}:${key}`, amount)
         : undefined,
     }
 

@@ -134,6 +134,21 @@ console.log(await userCache.get('1')) // { name: 'Alice' }
 console.log(await postCache.get('1')) // { title: 'Hello World' }
 ```
 
+### Atomic Add & Increment
+
+Set-if-absent and counters that stay exact under concurrency, including across processes sharing Redis:
+
+```typescript
+// true only for the caller that stored it; false if a live value was there
+const created = await cache.add('session:abc', { startedAt: Date.now() }, 300)
+
+await cache.increment('session:abc:requests') // 1 (created at the amount when absent)
+await cache.increment('session:abc:requests', 5) // 6 (an existing TTL is kept)
+await cache.decrement('session:abc:requests') // 5
+```
+
+`add` treats an expired entry as absent. `increment` / `decrement` reject when the stored value is not an integer. The memory drivers check and write in one synchronous step; Redis uses `SET NX` and `INCRBY` / `DECRBY`. On Redis, integers are stored in the bare decimal form `INCRBY` reads, so `add(key, 1)` or `set(key, 0)` can be incremented and `get` returns a number afterwards.
+
 ### Tagging
 
 Organize and invalidate cache by tags:

@@ -219,6 +219,35 @@ export interface CacheDriver {
    * get-then-delete race would allow replay.
    */
   take?: <T>(key: Key) => Promise<T | undefined>
+
+  /**
+   * Atomically store a value only when the key is absent (set-if-absent).
+   *
+   * Resolves `true` when it stored the value, and `false` when the key already
+   * held a live (unexpired) value, which is left untouched. An expired entry
+   * counts as absent. Two callers racing on one key get exactly one `true`.
+   *
+   * Optional so that third-party drivers keep compiling; every built-in
+   * driver implements it.
+   */
+  add?: <T>(key: Key, value: T, ttl?: number) => Promise<boolean>
+
+  /**
+   * Atomically add `amount` (default 1) to an integer value and resolve the
+   * new value. An absent key is created at `amount`; a present key keeps its
+   * TTL. Rejects when the stored value is not an integer.
+   *
+   * Optional so that third-party drivers keep compiling; every built-in
+   * driver implements it.
+   */
+  increment?: (key: Key, amount?: number) => Promise<number>
+
+  /**
+   * Atomically subtract `amount` (default 1) from an integer value and
+   * resolve the new value. An absent key is created at `-amount`; a present
+   * key keeps its TTL. Rejects when the stored value is not an integer.
+   */
+  decrement?: (key: Key, amount?: number) => Promise<number>
 }
 
 /**

@@ -183,7 +183,7 @@ export class RedisDriver implements CacheDriver {
   async set<T>(key: Key, value: T, ttl?: number): Promise<boolean> {
     try {
       const fullKey = this.getFullKey(key)
-      const serialized = this.options.serializer.serialize(value)
+      const serialized = this.encode(value)
       const ttlValue = ttl ?? this.options.stdTTL
 
       if (ttlValue > 0) {
@@ -456,35 +456,86 @@ export class RedisDriver implements CacheDriver {
   }
 
   /**
-   * Increment a numeric value
+   * Store a value only when the key is absent, with `SET key value NX`.
+   *
+   * Resolves `true` only on an OK reply; a nil reply means the key already
+   * held a value, which is left untouched. Errors reject rather than resolve
+   * `false`, since `false` would tell the caller someone else owns the key.
    */
-  async increment(key: Key, amount = 1): Promise<number> {
+  async add<T>(key: Key, value: T, ttl?: number): Promise<boolean> {
     try {
       const fullKey = this.getFullKey(key)
-      // @ts-expect-error - incrby exists but types are incomplete
-      const result = await this.client.send('INCRBY', [fullKey, amount])
-      return result
+      const serialized = this.encode(value)
+      const ttlValue = ttl ?? this.options.stdTTL
+
+      const reply = ttlValue > 0
+        ? await this.client.set(fullKey, serialized, 'NX', 'EX', String(ttlValue))
+        : await this.client.set(fullKey, serialized, 'NX')
+
+      return reply === 'OK'
     }
     catch (error) {
-      console.error('Redis increment error:', error)
+      console.error('Redis add error:', error)
       throw error
     }
   }
 
   /**
-   * Decrement a numeric value
+   * Increment an integer value with INCRBY, which creates an absent key at
+   * `amount` and keeps the TTL of a present one.
+   */
+  async increment(key: Key, amount = 1): Promise<number> {
+    return this.incrementBy(key, amount, 'increment')
+  }
+
+  /**
+   * Decrement an integer value with DECRBY, which creates an absent key at
+   * `-amount` and keeps the TTL of a present one.
    */
   async decrement(key: Key, amount = 1): Promise<number> {
+    return this.incrementBy(key, amount, 'decrement')
+  }
+
+  private async incrementBy(key: Key, amount: number, op: 'increment' | 'decrement'): Promise<number> {
+    if (!Number.isSafeInteger(amount))
+      throw new TypeError(`Cache ${op} amount must be an integer, got ${amount}`)
+
+    const fullKey = this.getFullKey(key)
     try {
-      const fullKey = this.getFullKey(key)
-      // @ts-expect-error - decrby exists but types are incomplete
-      const result = await this.client.send('DECRBY', [fullKey, amount])
-      return result
+      const result = op === 'increment'
+        ? await this.client.incrby(fullKey, amount)
+        : await this.client.decrby(fullKey, amount)
+      return Number(result)
     }
     catch (error) {
-      console.error('Redis decrement error:', error)
-      throw error
+      throw new TypeError(`Cannot ${op} cache key "${key}": ${error instanceof Error ? error.message : String(error)}`, { cause: error })
     }
+  }
+
+  /**
+   * The bytes stored for `value`.
+   *
+   * A safe integer is written as Redis's own decimal form, which is what
+   * INCRBY reads and writes, whenever the serializer reads that form back as
+   * the same number (the default JSON serializer and the auto serializer
+   * both do). So `add(key, 1)` or `set(key, 0)` leaves a key `increment` can
+   * bump, and `get` after `increment` reads a number. Every other value, and
+   * every integer under a serializer that cannot read a bare decimal, goes
+   * through the serializer unchanged.
+   */
+  private encode(value: unknown): string | Buffer {
+    if (typeof value === 'number' && Number.isSafeInteger(value)) {
+      const decimal = String(value)
+      try {
+        if (this.options.serializer.deserialize(decimal) === value)
+          return decimal
+      }
+      catch {
+        // The serializer cannot read a bare decimal; fall through.
+      }
+    }
+
+    return this.options.serializer.serialize(value)
   }
 
   /**

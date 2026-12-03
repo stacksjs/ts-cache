@@ -74,6 +74,83 @@ export class MemoryDriver implements CacheDriver {
    * Set a value in the cache
    */
   async set<T>(key: Key, value: T, ttl?: number): Promise<boolean> {
+    return this.store(key, value, ttl)
+  }
+
+  /**
+   * Store a value only when the key is absent or expired.
+   *
+   * The check and the write run in one synchronous section (no `await`), so
+   * concurrent callers in this process get exactly one `true`.
+   */
+  async add<T>(key: Key, value: T, ttl?: number): Promise<boolean> {
+    if (this.isLive(this.getFullKey(key)))
+      return false
+
+    return this.store(key, value, ttl)
+  }
+
+  /**
+   * Add `amount` to an integer value and return the new value. An absent key
+   * is created at `amount`; a present key keeps its TTL.
+   */
+  async increment(key: Key, amount = 1): Promise<number> {
+    return this.incrementBy(key, amount, 'increment')
+  }
+
+  /**
+   * Subtract `amount` from an integer value and return the new value. An
+   * absent key is created at `-amount`; a present key keeps its TTL.
+   */
+  async decrement(key: Key, amount = 1): Promise<number> {
+    return this.incrementBy(key, -amount, 'decrement')
+  }
+
+  /**
+   * The shared body of increment and decrement: one synchronous section from
+   * read to write, so no other task can interleave.
+   */
+  private incrementBy(key: Key, delta: number, op: string): number {
+    if (!Number.isSafeInteger(delta))
+      throw new TypeError(`Cache ${op} amount must be an integer, got ${delta}`)
+
+    const fullKey = this.getFullKey(key)
+
+    if (!this.isLive(fullKey)) {
+      this.store(key, delta)
+      return delta
+    }
+
+    const entry = this.data[fullKey]
+    if (!Number.isSafeInteger(entry.v))
+      throw new TypeError(`Cannot ${op} cache key "${key}": the stored value is not an integer`)
+
+    const next = entry.v + delta
+    if (!Number.isSafeInteger(next))
+      throw new RangeError(`Cannot ${op} cache key "${key}": the result exceeds the safe integer range`)
+
+    // Numbers are the same size, so vsize is unchanged, and `t` is kept.
+    entry.v = next
+    return next
+  }
+
+  /**
+   * Whether `fullKey` holds an unexpired entry. An expired entry is dropped
+   * (when `deleteOnExpire` is on) and reported as absent either way.
+   */
+  private isLive(fullKey: string): boolean {
+    const entry = this.data[fullKey]
+    if (!entry || !this.checkExpiry(fullKey, entry))
+      return false
+
+    return entry.t === 0 || entry.t >= Date.now()
+  }
+
+  /**
+   * Synchronous body of `set`, shared with `add` and `increment` so they can
+   * check and write without yielding.
+   */
+  private store<T>(key: Key, value: T, ttl?: number): boolean {
     const fullKey = this.getFullKey(key)
     const existed = !!this.data[fullKey]
 

@@ -9,14 +9,11 @@ Atomic operations ensure data integrity when multiple processes access the cache
 ## Increment & Decrement
 
 ```typescript
-import { Cache } from 'ts-cache'
+import { createCache } from '@stacksjs/ts-cache'
 
-const cache = new Cache({ store: 'redis' })
+const cache = createCache({ driver: 'redis' })
 
-// Initialize counter
-await cache.set('visits', 0)
-
-// Atomic increment
+// An absent key is created at the amount
 await cache.increment('visits')      // 1
 await cache.increment('visits', 5)   // 6
 
@@ -25,26 +22,44 @@ await cache.decrement('visits')      // 5
 await cache.decrement('visits', 2)   // 3
 ```
 
-## Add & Put
+```typescript
+increment(key: Key, amount?: number): Promise<number>
+decrement(key: Key, amount?: number): Promise<number>
+```
 
-Conditional setting:
+- An absent (or expired) key is created at `amount` (or `-amount`), with the default TTL.
+- A present key keeps its TTL.
+- They reject when the stored value is not an integer, or when `amount` is not one.
+- Memory drivers read and write in one synchronous step; Redis uses `INCRBY` / `DECRBY`.
+
+## Add (set-if-absent)
 
 ```typescript
-// Add only if key doesn't exist (returns false if exists)
-const added = await cache.add('lock:resource', 'owner-1', 30)
+add<T>(key: Key, value: T, ttl?: number): Promise<boolean>
+```
 
-if (added) {
-  // Successfully acquired lock
-  try {
-    await processResource()
-  } finally {
-    await cache.delete('lock:resource')
-  }
+Stores the value only when the key is absent or expired, and resolves `true` when it did. When a live value is already there it resolves `false` and leaves it untouched. Concurrent callers on one key get exactly one `true`; on Redis (`SET key value NX [EX ttl]`) that holds across processes too. The TTL follows the same rule as `set`: an explicit `ttl`, else `stdTTL`.
+
+```typescript
+// Count a session exactly once, even when two API processes see it
+if (await cache.add(`session:${id}`, { startedAt: Date.now() }, 600)) {
+  await cache.increment('sessions:today')
 }
 
-// Put always sets the value
-await cache.put('key', 'value', 60)
+// A simple lock
+if (await cache.add('lock:resource', 'owner-1', 30)) {
+  try {
+    await processResource()
+  }
+  finally {
+    await cache.del('lock:resource')
+  }
+}
 ```
+
+On Redis, integers are written in the bare decimal form `INCRBY` reads whenever the configured serializer reads that form back as the same number (the default JSON serializer and the auto serializer do). So `add(key, 1)` or `set(key, 0)` can be incremented, and `get` after `increment` returns a number. Under a serializer that cannot read a bare decimal (a binary format, say) integers go through the serializer and cannot be incremented.
+
+Custom drivers may leave `add`, `increment` and `decrement` out of `CacheDriver`; `CacheManager` then rejects those calls rather than fall back to a non-atomic read-then-write.
 
 ## Compare and Swap
 
