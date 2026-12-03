@@ -1,3 +1,21 @@
+[Compare changes](https://github.com/stacksjs/ts-cache/compare/v0.1.9...v0.1.10)
+
+## 🚀 Features
+
+- atomic add and increment on every driver ([2f91a53](https://github.com/stacksjs/ts-cache/commit/2f91a53)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## 🤖 Continuous Integration
+
+- name the Pantry publish token PANTRY_TOKEN ([16e3a1d](https://github.com/stacksjs/ts-cache/commit/16e3a1d)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## 🧹 Chores
+
+- release v0.1.10 ([97766f1](https://github.com/stacksjs/ts-cache/commit/97766f1)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/ts-cache/compare/v0.1.8...v0.1.9)
 
 ## 🐛 Bug Fixes
