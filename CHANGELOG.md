@@ -1,3 +1,17 @@
+[Compare changes](https://github.com/stacksjs/ts-cache/compare/v0.1.10...v0.1.11)
+
+## ⚡ Performance Improvements
+
+- **build**: externalize dependencies, enable splitting, and export driver subpaths ([cf308f0](https://github.com/stacksjs/ts-cache/commit/cf308f0)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## 🧹 Chores
+
+- release v0.1.11 ([cc9e393](https://github.com/stacksjs/ts-cache/commit/cc9e393)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/ts-cache/compare/v0.1.9...v0.1.10)
 
 ## 🚀 Features
