@@ -27,10 +27,23 @@
     "node-cache",
     "object"
   ],
+  "sideEffects": false,
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./memory": {
+      "types": "./dist/drivers/memory.d.ts",
+      "import": "./dist/drivers/memory.js"
+    },
+    "./memory-lru": {
+      "types": "./dist/drivers/memory-lru.d.ts",
+      "import": "./dist/drivers/memory-lru.js"
+    },
+    "./redis": {
+      "types": "./dist/drivers/redis.d.ts",
+      "import": "./dist/drivers/redis.js"
     },
     "./*": {
       "import": "./dist/*"
