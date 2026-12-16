@@ -1,3 +1,18 @@
+[Compare changes](https://github.com/stacksjs/ts-cache/compare/v0.1.11...v0.1.12)
+
+## 🐛 Bug Fixes
+
+- **types**: narrow Serializer value types from any to unknown ([67b5ec9](https://github.com/stacksjs/ts-cache/commit/67b5ec9)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 🧹 Chores
+
+- release v0.1.12 ([7552b87](https://github.com/stacksjs/ts-cache/commit/7552b87)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris <chrisbreuer93@gmail.com>_
+- _Chris Breuer <chris@stacksjs.com>_
+
 [Compare changes](https://github.com/stacksjs/ts-cache/compare/v0.1.10...v0.1.11)
 
 ## ⚡ Performance Improvements
