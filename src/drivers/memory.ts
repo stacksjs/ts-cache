@@ -23,7 +23,7 @@ export class MemoryDriver implements CacheDriver {
     this.options = {
       stdTTL: options.stdTTL ?? 0,
       prefix: options.prefix ?? '',
-      serializer: options.serializer ?? { serialize: v => v, deserialize: v => v },
+      serializer: options.serializer ?? { serialize: v => v as string | Buffer, deserialize: v => v },
       checkPeriod: options.checkPeriod ?? 600,
       deleteOnExpire: options.deleteOnExpire ?? true,
       maxKeys: options.maxKeys ?? -1,

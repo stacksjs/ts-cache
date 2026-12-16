@@ -126,12 +126,12 @@ export interface Serializer {
   /**
    * Serialize a value for storage
    */
-  serialize: (value: any) => string | Buffer
+  serialize: (value: unknown) => string | Buffer
 
   /**
    * Deserialize a value from storage
    */
-  deserialize: (data: string | Buffer) => any
+  deserialize: (data: string | Buffer) => unknown
 }
 
 /**
