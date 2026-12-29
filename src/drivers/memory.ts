@@ -6,7 +6,7 @@ import clone from 'clone'
  * In-memory cache driver implementation
  */
 export class MemoryDriver implements CacheDriver {
-  private data: Record<string, WrappedValue<any>> = {}
+  private data: Record<string, WrappedValue<any>> = Object.create(null)
   private stats: Stats = {
     hits: 0,
     misses: 0,
@@ -314,7 +314,7 @@ export class MemoryDriver implements CacheDriver {
    * Clear all keys in the cache
    */
   async flush(): Promise<void> {
-    this.data = {}
+    this.data = Object.create(null)
     this.tags.clear()
     this.stats = {
       hits: 0,

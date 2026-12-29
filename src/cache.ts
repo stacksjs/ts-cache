@@ -28,7 +28,7 @@ function fastClone<T>(value: T): T {
  */
 export class Cache extends EventEmitter implements ICache {
   /** container for cached data - using Map for guaranteed O(1) lookups */
-  data: Data = {}
+  data: Data = Object.create(null)
 
   /** Fast Map-based storage (optional, used when maxPerformance is true) */
   private dataMap?: Map<string, WrappedValue<any>>
@@ -118,12 +118,7 @@ export class Cache extends EventEmitter implements ICache {
           }
 
           if (this.options.deleteOnExpire) {
-            if (this.dataMap) {
-              this.dataMap.delete(keyStr)
-            }
-            else {
-              delete this.data[keyStr]
-            }
+            this._remove(keyStr)
           }
 
           if (this._enableEvents) {
@@ -160,7 +155,7 @@ export class Cache extends EventEmitter implements ICache {
     for (let i = 0, len = keys.length; i < len; i++) {
       const key = keys[i]
       const keyStr = typeof key === 'string' ? key : key.toString()
-      const data = this.data[keyStr]
+      const data = this._read(keyStr)
 
       if (data !== undefined) {
         // Inline TTL check
@@ -198,7 +193,7 @@ export class Cache extends EventEmitter implements ICache {
     const existent = this.dataMap ? this.dataMap.has(keyStr) : this.data[keyStr] !== undefined
 
     // Check max keys only for new keys
-    if (!existent && this.options.maxKeys && this.options.maxKeys > -1 && this.stats.keys >= this.options.maxKeys) {
+    if (!existent && this.options.maxKeys && this.options.maxKeys > -1 && this._keyCount() >= this.options.maxKeys) {
       const err = this._error('ECACHEFULL')
       throw err
     }
@@ -245,12 +240,7 @@ export class Cache extends EventEmitter implements ICache {
     }
 
     // Store in Map or object
-    if (this.dataMap) {
-      this.dataMap.set(keyStr, wrappedValue)
-    }
-    else {
-      this.data[keyStr] = wrappedValue
-    }
+    this._write(keyStr, wrappedValue)
 
     // Update stats for new keys
     if (this._enableStats) {
@@ -283,7 +273,7 @@ export class Cache extends EventEmitter implements ICache {
   fetch<T>(key: Key, ttlOrValue: number | string | (() => T) | T, value?: (() => T) | T): T {
     // Inline cache hit check to avoid double lookup
     const keyStr = typeof key === 'string' ? key : key.toString()
-    const data = this.data[keyStr]
+    const data = this._read(keyStr)
 
     if (data !== undefined && (data.t === 0 || data.t >= Date.now())) {
       this.stats.hits++
@@ -331,14 +321,14 @@ export class Cache extends EventEmitter implements ICache {
         ? keyValueSet[i].key as string
         : keyValueSet[i].key.toString()
 
-      if (this.data[keyStr] === undefined) {
+      if (this._read(keyStr) === undefined) {
         newKeysCount++
       }
     }
 
     // Check max keys
     if (this.options.maxKeys && this.options.maxKeys > -1
-      && this.stats.keys + newKeysCount > this.options.maxKeys) {
+      && this._keyCount() + newKeysCount > this.options.maxKeys) {
       const err = this._error('ECACHEFULL')
       throw err
     }
@@ -347,7 +337,7 @@ export class Cache extends EventEmitter implements ICache {
     for (let i = 0, len = keyValueSet.length; i < len; i++) {
       const { key, val, ttl } = keyValueSet[i]
       const keyStr = typeof key === 'string' ? key : key.toString()
-      const existent = this.data[keyStr] !== undefined
+      const existent = this._read(keyStr) !== undefined
 
       // Force string if configured
       const valueToStore = forceString && typeof val !== 'string'
@@ -371,14 +361,14 @@ export class Cache extends EventEmitter implements ICache {
 
       // Update stats for existing keys
       if (existent) {
-        this.stats.vsize -= this._getValLength(this.data[keyStr].v)
+        this.stats.vsize -= this._getValLength(this._read(keyStr)!.v)
       }
 
       // Store value
-      this.data[keyStr] = {
+      this._write(keyStr, {
         t: livetime,
         v: useClones ? fastClone(valueToStore) : valueToStore,
-      }
+      })
 
       this.stats.vsize += this._getValLength(valueToStore)
 
@@ -412,7 +402,7 @@ export class Cache extends EventEmitter implements ICache {
 
       const keyStr = typeof key === 'string' ? key : key.toString()
       // only delete if existent
-      const data = this.data[keyStr]
+      const data = this._read(keyStr)
       if (data) {
         // calc the stats - inline for performance
         this.stats.vsize -= this._getValLength(data.v)
@@ -421,7 +411,7 @@ export class Cache extends EventEmitter implements ICache {
         delCount++
 
         // delete the value
-        delete this.data[keyStr]
+        this._remove(keyStr)
 
         // emit delete event
         this.emit('del', key, data.v)
@@ -459,7 +449,7 @@ export class Cache extends EventEmitter implements ICache {
   ttl(key: Key, ttl?: number): boolean {
     const ttlValue = ttl ?? this.options.stdTTL
 
-    if (!key) {
+    if (key !== 0 && !key) {
       return false
     }
 
@@ -470,10 +460,11 @@ export class Cache extends EventEmitter implements ICache {
 
     const keyStr = key.toString()
     // check for existent data and update the ttl value
-    if (this.data[keyStr] && this._check(keyStr, this.data[keyStr])) {
+    const ttlData = this._read(keyStr)
+    if (ttlData && this._check(keyStr, ttlData)) {
       // if ttl < 0 delete the key, otherwise reset the value
       if (ttlValue && ttlValue >= 0) {
-        this.data[keyStr] = this._wrap(this.data[keyStr].v, ttlValue, false)
+        this._write(keyStr, this._wrap(ttlData.v, ttlValue, false))
       }
       else {
         this.del(key)
@@ -492,7 +483,7 @@ export class Cache extends EventEmitter implements ICache {
    * @returns The timestamp in ms when the key will expire, 0 if it will never expire or undefined if it does not exist
    */
   getTtl(key: Key): number | undefined {
-    if (!key) {
+    if (key !== 0 && !key) {
       return undefined
     }
 
@@ -503,8 +494,9 @@ export class Cache extends EventEmitter implements ICache {
 
     const keyStr = key.toString()
     // check for existent data and return the ttl value
-    if (this.data[keyStr] && this._check(keyStr, this.data[keyStr])) {
-      return this.data[keyStr].t
+    const ttlData = this._read(keyStr)
+    if (ttlData && this._check(keyStr, ttlData)) {
+      return ttlData.t
     }
     else {
       // return undefined if key has not been found
@@ -517,7 +509,7 @@ export class Cache extends EventEmitter implements ICache {
    * @returns An array of all keys
    */
   keys(): string[] {
-    return Object.keys(this.data)
+    return this._storedKeys()
   }
 
   /**
@@ -555,7 +547,8 @@ export class Cache extends EventEmitter implements ICache {
     // parameter just for testing
 
     // set data empty
-    this.data = {}
+    this.data = Object.create(null)
+    this.dataMap?.clear()
 
     // reset stats
     this.stats = {
@@ -602,8 +595,8 @@ export class Cache extends EventEmitter implements ICache {
    */
   private _checkData(startPeriod = true): void {
     // run the housekeeping method
-    for (const key in this.data) {
-      this._check(key, this.data[key])
+    for (const [key, data] of this._storedEntries()) {
+      this._check(key, data)
     }
 
     if (startPeriod && this.options.checkPeriod && this.options.checkPeriod > 0) {
@@ -625,6 +618,49 @@ export class Cache extends EventEmitter implements ICache {
     if (this.checkTimeout) {
       clearTimeout(this.checkTimeout)
     }
+  }
+
+  /**
+   * Storage helpers. Entries live in dataMap when maxPerformance is on and in
+   * data otherwise, so every operation goes through these instead of touching
+   * one store directly.
+   */
+  private _read(keyStr: string): WrappedValue<any> | undefined {
+    return this.dataMap ? this.dataMap.get(keyStr) : this.data[keyStr]
+  }
+
+  private _write(keyStr: string, value: WrappedValue<any>): void {
+    if (this.dataMap) {
+      this.dataMap.set(keyStr, value)
+    }
+    else {
+      this.data[keyStr] = value
+    }
+  }
+
+  private _remove(keyStr: string): void {
+    if (this.dataMap) {
+      this.dataMap.delete(keyStr)
+    }
+    else {
+      delete this.data[keyStr]
+    }
+  }
+
+  private _storedKeys(): string[] {
+    return this.dataMap ? Array.from(this.dataMap.keys()) : Object.keys(this.data)
+  }
+
+  private _storedEntries(): Array<[string, WrappedValue<any>]> {
+    return this.dataMap ? Array.from(this.dataMap.entries()) : Object.entries(this.data)
+  }
+
+  /** Number of stored keys, counted from the store when stats are disabled. */
+  private _keyCount(): number {
+    if (this._enableStats) {
+      return this.stats.keys
+    }
+    return this.dataMap ? this.dataMap.size : Object.keys(this.data).length
   }
 
   /**
